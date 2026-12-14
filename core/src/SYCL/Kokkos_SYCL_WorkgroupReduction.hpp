@@ -107,9 +107,11 @@ std::enable_if_t<!use_shuffle_based_algorithm<ReducerType>> workgroup_reduction(
 
   // Do the final reduction only using the first subgroup.
   if (sg.get_group_id()[0] == 0) {
-    const int n_subgroups       = sg.get_group_range()[0];
-    const int max_subgroup_size = sg.get_max_local_range()[0];
-    auto* result_ = &local_mem[id_in_sg * max_subgroup_size * value_count];
+    const int n_subgroups = sg.get_group_range()[0];
+    // Each subgroup stored its result at the index of its first work-item, so
+    // the stride is the actual subgroup size and not the maximum size.
+    const int result_stride = sg.get_local_range()[0];
+    auto* result_ = &local_mem[id_in_sg * result_stride * value_count];
     // In case the number of subgroup results is larger than the range of
     // the first subgroup, we first combine the items with a higher
     // index.
@@ -118,7 +120,7 @@ std::enable_if_t<!use_shuffle_based_algorithm<ReducerType>> workgroup_reduction(
       if (id_in_sg + offset < n_subgroups)
         final_reducer.join(
             result_,
-            &local_mem[(id_in_sg + offset) * max_subgroup_size * value_count]);
+            &local_mem[(id_in_sg + offset) * result_stride * value_count]);
     sycl::group_barrier(sg);
 
     // Then, we proceed as before.
@@ -126,7 +128,7 @@ std::enable_if_t<!use_shuffle_based_algorithm<ReducerType>> workgroup_reduction(
       if (id_in_sg + stride < n_subgroups)
         final_reducer.join(
             result_,
-            &local_mem[(id_in_sg + stride) * max_subgroup_size * value_count]);
+            &local_mem[(id_in_sg + stride) * result_stride * value_count]);
       sycl::group_barrier(sg);
     }
 
