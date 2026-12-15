@@ -47,9 +47,13 @@ void workgroup_scan(sycl::nd_item<dim> item, const FunctorType& final_reducer,
   }
 #endif
 
-  const int max_subgroup_size = sg.get_max_local_range()[0];
+  // Use the actual subgroup size, not the maximum one. On some devices, for
+  // example a SYCL CPU device running a 2D nd_range, the actual subgroup size
+  // is smaller than the maximum, and the maximum would undercount the active
+  // subgroups.
+  const int subgroup_size = sg.get_local_range()[0];
   const int n_active_subgroups =
-      (global_range + max_subgroup_size - 1) / max_subgroup_size;
+      (global_range + subgroup_size - 1) / subgroup_size;
 
   if (id_in_sg == local_range - 1 && sg_group_id < n_active_subgroups)
     local_mem[sg_group_id] = local_value;
