@@ -127,8 +127,8 @@ class Kokkos::Impl::ParallelReduce<
             const auto begin = policy.begin();
 
             auto lambda = [=](sycl::nd_item<2> item) {
-              const auto n_wgroups   = item.get_group_range()[0];
-              const auto wgroup_size = item.get_local_range()[0];
+              const auto n_wgroups   = item.get_group_range()[1];
+              const auto wgroup_size = item.get_local_range()[1];
 
               const auto local_id = item.get_local_linear_id();
               const auto global_id =
@@ -300,8 +300,8 @@ class Kokkos::Impl::ParallelReduce<
             local_mem, num_teams_done, results_ptr, values_per_thread);
 
         cgh.parallel_for(
-            sycl::nd_range<2>(sycl::range<2>(n_wgroups * wgroup_size, 1),
-                              sycl::range<2>(wgroup_size, 1)),
+            sycl::nd_range<2>(sycl::range<2>(1, n_wgroups * wgroup_size),
+                              sycl::range<2>(1, wgroup_size)),
             reduction_lambda);
       };
 

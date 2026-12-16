@@ -121,7 +121,7 @@ class Kokkos::Impl::ParallelFor<FunctorType, Kokkos::RangePolicy<Traits...>,
             (actual_range + wgroup_size_multiple - 1) / wgroup_size_multiple *
             wgroup_size_multiple;
         sycl::nd_range<2> range(
-            sycl::range<2>(std::min<std::size_t>(launch_range, INT_MAX), 1),
+            sycl::range<2>(1, std::min<std::size_t>(launch_range, INT_MAX)),
             sycl::ext::oneapi::experimental::auto_range<2>());
         cgh.parallel_for<
             FunctorWrapperRangePolicyParallelForCustom<Functor, Policy>>(range,
@@ -129,7 +129,7 @@ class Kokkos::Impl::ParallelFor<FunctorType, Kokkos::RangePolicy<Traits...>,
 #else
         FunctorWrapperRangePolicyParallelFor<Functor, Policy> f{
             policy.begin(), functor, actual_range};
-        sycl::range<2> range(std::min<std::size_t>(actual_range, INT_MAX), 1);
+        sycl::range<2> range(1, std::min<std::size_t>(actual_range, INT_MAX));
         cgh.parallel_for<FunctorWrapperRangePolicyParallelFor<Functor, Policy>>(
             range, f);
 #endif
@@ -144,8 +144,8 @@ class Kokkos::Impl::ParallelFor<FunctorType, Kokkos::RangePolicy<Traits...>,
         FunctorWrapperRangePolicyParallelForCustom<Functor, Policy> f{
             policy.begin(), functor, actual_range};
         sycl::nd_range<2> range(
-            sycl::range<2>(std::min<std::size_t>(launch_range, INT_MAX), 1),
-            sycl::range<2>(wgroup_size, 1));
+            sycl::range<2>(1, std::min<std::size_t>(launch_range, INT_MAX)),
+            sycl::range<2>(1, wgroup_size));
         cgh.parallel_for<
             FunctorWrapperRangePolicyParallelForCustom<Functor, Policy>>(range,
                                                                          f);

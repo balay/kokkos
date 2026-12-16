@@ -6,6 +6,7 @@
 
 #include <Kokkos_Macros.hpp>
 #include <SYCL/Kokkos_SYCL_WorkgroupReduction.hpp>
+#include <algorithm>
 #include <memory>
 #include <vector>
 
@@ -203,8 +204,8 @@ class ParallelScanSYCLBase {
             const typename Analysis::Reducer& reducer =
                 functor_reducer.get_reducer();
 
-            const auto n_wgroups  = item.get_group_range()[0];
-            const int wgroup_size = item.get_local_range()[0];
+            const auto n_wgroups  = item.get_group_range()[1];
+            const int wgroup_size = item.get_local_range()[1];
 
             const int local_id         = item.get_local_linear_id();
             const index_type global_id = item.get_global_linear_id();
@@ -293,7 +294,21 @@ class ParallelScanSYCLBase {
           kernel.get_info<sycl::info::kernel_device_specific::work_group_size>(
               q.get_device());
 
-      wgroup_size = static_cast<size_t>(max / multiple) * multiple;
+      const auto sub_group_sizes =
+          q.get_device()
+              .template get_info<sycl::info::device::sub_group_sizes>();
+      const auto min_subgroup_size =
+          *std::min_element(sub_group_sizes.begin(), sub_group_sizes.end());
+      const auto max_local_memory =
+          q.get_device().get_info<sycl::info::device::local_mem_size>();
+      const auto max_wgroup_for_local_mem =
+          static_cast<size_t>(max_local_memory * .99) / sizeof(value_type) *
+          min_subgroup_size;
+      wgroup_size = std::min(static_cast<size_t>(max / multiple) * multiple,
+                             max_wgroup_for_local_mem);
+      if (wgroup_size >= multiple)
+        wgroup_size = static_cast<size_t>(wgroup_size / multiple) * multiple;
+      wgroup_size = std::max<size_t>(1, wgroup_size);
       n_wgroups   = (size + wgroup_size - 1) / wgroup_size;
 
       // Compute the total amount of memory we will need.
@@ -309,10 +324,6 @@ class ParallelScanSYCLBase {
       group_results = global_mem + n_wgroups * wgroup_size;
 
       // Store subgroup totals in local space
-      const auto min_subgroup_size =
-          q.get_device()
-              .template get_info<sycl::info::device::sub_group_sizes>()
-              .front();
       sycl::local_accessor<value_type> local_mem(
           sycl::range<1>((wgroup_size + min_subgroup_size - 1) /
                          min_subgroup_size),
@@ -327,8 +338,8 @@ class ParallelScanSYCLBase {
       auto scan_lambda = scan_lambda_factory(local_mem, num_teams_done,
                                              global_mem, group_results);
       cgh.parallel_for(
-          sycl::nd_range<2>(sycl::range<2>(n_wgroups * wgroup_size, 1),
-                            sycl::range<2>(wgroup_size, 1)),
+          sycl::nd_range<2>(sycl::range<2>(1, n_wgroups * wgroup_size),
+                            sycl::range<2>(1, wgroup_size)),
           scan_lambda);
     });
 
@@ -339,8 +350,8 @@ class ParallelScanSYCLBase {
 #endif
 
       cgh.parallel_for(
-          sycl::nd_range<2>(sycl::range<2>(n_wgroups * wgroup_size, 1),
-                            sycl::range<2>(wgroup_size, 1)),
+          sycl::nd_range<2>(sycl::range<2>(1, n_wgroups * wgroup_size),
+                            sycl::range<2>(1, wgroup_size)),
           [=](sycl::nd_item<2> item) {
             const index_type global_id = item.get_global_linear_id();
             const CombinedFunctorReducer<
