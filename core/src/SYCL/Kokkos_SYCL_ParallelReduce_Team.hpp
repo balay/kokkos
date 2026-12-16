@@ -500,15 +500,17 @@ class Kokkos::Impl::ParallelReduce<CombinedFunctorReducerType,
       Kokkos::Impl::throw_runtime_exception(out.str());
     }
 
-    const auto max_team_size = m_policy.team_size_max_internal(
-        m_functor_reducer.get_functor(), m_functor_reducer.get_reducer(),
-        ParallelReduceTag{});
-    if (m_team_size > max_team_size) {
-      std::stringstream error;
-      error << "Kokkos::parallel_reduce<SYCL>: Requested too large team size. "
-               "Requested: "
-            << m_team_size << ", Maximum: " << max_team_size;
-      Kokkos::Impl::throw_runtime_exception(error.str().c_str());
+    if (arg_policy.team_size() >= 0) {
+      const auto max_team_size = m_policy.team_size_max_internal(
+          m_functor_reducer.get_functor(), m_functor_reducer.get_reducer(),
+          ParallelReduceTag{});
+      if (m_team_size > max_team_size) {
+        std::stringstream error;
+        error << "Kokkos::parallel_reduce<SYCL>: Requested too large team "
+                 "size. Requested: "
+              << m_team_size << ", Maximum: " << max_team_size;
+        Kokkos::Impl::throw_runtime_exception(error.str().c_str());
+      }
     }
   }
 };

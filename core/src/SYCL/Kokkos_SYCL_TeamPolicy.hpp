@@ -143,7 +143,8 @@ class Kokkos::Impl::TeamPolicyInternal<Kokkos::SYCL, Properties...>
 #if defined(KOKKOS_IMPL_ARCH_NVIDIA_GPU)
     const size_t max_possible_team_size = 256;
 #else
-    const size_t max_possible_team_size = sycl_instance.m_maxWorkgroupSize;
+    const size_t max_possible_team_size =
+        std::min<size_t>(1024, sycl_instance.m_maxWorkgroupSize);
 #endif
     const size_t max_reserved_shared_mem_per_team =
         (max_possible_team_size + 2) * sizeof(double);
@@ -152,8 +153,11 @@ class Kokkos::Impl::TeamPolicyInternal<Kokkos::SYCL, Properties...>
         static_cast<size_t>(80) * 1024 * 1024;
 
     size_t max_shmem = sycl_instance.m_maxShmemPerBlock;
-    return (level == 0 ? max_shmem - max_reserved_shared_mem_per_team
-                       : max_l1_scratch_size);
+    return static_cast<int>(
+        level == 0 ? (max_shmem > max_reserved_shared_mem_per_team
+                          ? max_shmem - max_reserved_shared_mem_per_team
+                          : 0)
+                   : max_l1_scratch_size);
   }
   inline void impl_set_vector_length(size_t size) { m_vector_length = size; }
   inline void impl_set_team_size(size_t size) { m_team_size = size; }
@@ -322,10 +326,17 @@ class Kokkos::Impl::TeamPolicyInternal<Kokkos::SYCL, Properties...>
     // total:
     // 2*sizeof(double)+m_team_scratch_size[0]
     // + m_team_size(sizeof(double)+m_thread_scratch_size[0])
+    const ptrdiff_t avail_shmem =
+        static_cast<ptrdiff_t>(
+            space().impl_internal_space_instance()->m_maxShmemPerBlock) -
+        static_cast<ptrdiff_t>(2 * sizeof(double)) -
+        static_cast<ptrdiff_t>(m_team_scratch_size[0]);
+    if (avail_shmem <= 0) return 0;
+    const ptrdiff_t max_threads_for_memory_ptrdiff =
+        avail_shmem /
+        static_cast<ptrdiff_t>(sizeof(double) + m_thread_scratch_size[0]);
     const int max_threads_for_memory =
-        (space().impl_internal_space_instance()->m_maxShmemPerBlock -
-         2 * sizeof(double) - m_team_scratch_size[0]) /
-        (sizeof(double) + m_thread_scratch_size[0]);
+        static_cast<int>(max_threads_for_memory_ptrdiff);
 
     auto& instance          = *m_space.impl_internal_space_instance();
     auto& indirectKernelMem = instance.get_indirect_kernel_mem();
@@ -389,11 +400,18 @@ class Kokkos::Impl::TeamPolicyInternal<Kokkos::SYCL, Properties...>
     // 2*sizeof(double)+m_team_scratch_size[0]
     // + m_team_size(sizeof(double)+sizeof(value_type)*value_count
     //               +m_thread_scratch_size[0])
+    const ptrdiff_t avail_shmem =
+        static_cast<ptrdiff_t>(
+            space().impl_internal_space_instance()->m_maxShmemPerBlock) -
+        static_cast<ptrdiff_t>(2 * sizeof(double)) -
+        static_cast<ptrdiff_t>(m_team_scratch_size[0]);
+    if (avail_shmem <= 0) return 0;
+    const ptrdiff_t max_threads_for_memory_ptrdiff =
+        avail_shmem / static_cast<ptrdiff_t>(sizeof(double) +
+                                             sizeof(value_type) * value_count +
+                                             m_thread_scratch_size[0]);
     const int max_threads_for_memory =
-        (space().impl_internal_space_instance()->m_maxShmemPerBlock -
-         2 * sizeof(double) - m_team_scratch_size[0]) /
-        (sizeof(double) + sizeof(value_type) * value_count +
-         m_thread_scratch_size[0]);
+        static_cast<int>(max_threads_for_memory_ptrdiff);
 
     auto& instance          = *m_space.impl_internal_space_instance();
     auto& indirectKernelMem = instance.get_indirect_kernel_mem();
@@ -450,16 +468,22 @@ class Kokkos::Impl::TeamPolicyInternal<Kokkos::SYCL, Properties...>
 
   template <class FunctorType>
   int internal_team_size_recommended_for(const FunctorType& f) const {
+    int max_team_size = internal_team_size_max_for(f);
+    if (m_space.sycl_queue().get_device().is_cpu())
+      max_team_size =
+          std::min(max_team_size, std::max(1, 16 / impl_vector_length()));
     // FIXME_SYCL improve
-    return Kokkos::Experimental::bit_floor_builtin<unsigned>(
-        internal_team_size_max_for(f));
+    return Kokkos::Experimental::bit_floor_builtin<unsigned>(max_team_size);
   }
 
   template <class ValueType, class FunctorType>
   int internal_team_size_recommended_reduce(const FunctorType& f) const {
+    int max_team_size = internal_team_size_max_reduce<ValueType>(f);
+    if (m_space.sycl_queue().get_device().is_cpu())
+      max_team_size =
+          std::min(max_team_size, std::max(1, 16 / impl_vector_length()));
     // FIXME_SYCL improve
-    return Kokkos::Experimental::bit_floor_builtin<unsigned>(
-        internal_team_size_max_reduce<ValueType>(f));
+    return Kokkos::Experimental::bit_floor_builtin<unsigned>(max_team_size);
   }
 };
 
